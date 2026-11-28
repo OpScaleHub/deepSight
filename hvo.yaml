@@ -6,6 +6,9 @@ health: /
 size: small
 expose:
   host: deepsight.nalyx.dev
+observe:
+  rum: true        # HVO browser telemetry (page timings, errors); the page loads {{hvoRUM}}
+  sessions: true   # session replay, watched in the HVO portal (inputs masked)
 # needs:
 #   postgres: {}                   # DATABASE_URL
 #   redis: {}                      # REDIS_URL
