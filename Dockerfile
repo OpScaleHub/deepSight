@@ -1,5 +1,5 @@
 # Start from the official Golang image for building the app
-FROM golang:1.21 AS builder
+FROM golang:1.25 AS builder
 
 WORKDIR /app
 

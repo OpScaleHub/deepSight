@@ -33,7 +33,7 @@ var embeddedFiles embed.FS
 var tmpl *template.Template
 
 func init() {
-	tmpl = template.Must(template.New("index.html").ParseFS(embeddedFiles, "templates/index.html"))
+	tmpl = template.Must(template.New("index.html").Funcs(template.FuncMap{"hvoRUM": hvoRUM}).ParseFS(embeddedFiles, "templates/index.html"))
 }
 
 // Server holds runtime state and simple in-memory metrics
@@ -450,6 +450,7 @@ func loggingMiddleware(next http.Handler, s *Server) http.Handler {
 }
 
 func main() {
+	defer tracing(context.Background())()
 	// If built with modules that disable symbol table info, enable it for stack traces.
 	_ = debug.SetGCPercent(100)
 
@@ -476,11 +477,15 @@ func main() {
 	mux.HandleFunc("/whoami", srv.whoamiHandler)
 
 	// pprof endpoints (useful for debugging)
-	mux.HandleFunc("/debug/pprof/", pprof.Index)
-	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
-	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
-	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
-	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	// Go's profiler exposes internals and can pin a CPU on request: only
+	// when asked for (DEEPSIGHT_PPROF=1), never by default on a public host.
+	if os.Getenv("DEEPSIGHT_PPROF") == "1" {
+		mux.HandleFunc("/debug/pprof/", pprof.Index)
+		mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+		mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+		mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+		mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+	}
 
 	// serve static assets from embedded filesystem (use subdir)
 	var staticFS http.FileSystem
@@ -510,7 +515,7 @@ func main() {
 
 	addr := fmt.Sprintf(":%d", port)
 	// wrap with logging/timing middleware
-	handler := loggingMiddleware(mux, srv)
+	handler := traced(loggingMiddleware(mux, srv), "/health", "/ready", "/metrics", "/metrics-plain", "/events", "/static")
 
 	server := &http.Server{
 		Addr:    addr,
