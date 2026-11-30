@@ -24,6 +24,10 @@ FROM scratch
 # Copy the statically-linked binary from the builder stage.
 COPY --from=builder /app/main /main
 
+# The app verifies external HTTPS (e.g. its dependency checks), so the scratch
+# image needs the system CA bundle.
+COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+
 # HVO runs workloads with runAsNonRoot: the container must declare a numeric
 # non-root UID, otherwise the kubelet refuses to start it.
 USER 1001:1000

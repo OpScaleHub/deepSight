@@ -86,7 +86,7 @@ func currentBuildInfo() buildInfo {
 	}
 
 	b.GoVersion = runtime.Version()
-	b.Environment = firstEnv("DEEPSIGHT_ENV", otelResourceAttribute("deployment.environment.name"), otelResourceAttribute("deployment.environment"))
+	b.Environment = firstEnv("DEEPSIGHT_ENV", "HVO_ENVIRONMENT", "HVO_ENV", otelResourceAttribute("deployment.environment.name"), otelResourceAttribute("deployment.environment"))
 	b.Tracing = os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != ""
 	b.RUM = os.Getenv("HVO_RUM_TOKEN") != "" &&
 		os.Getenv("HVO_RUM_COLLECT_URL") != "" &&

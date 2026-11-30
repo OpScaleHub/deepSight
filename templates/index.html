@@ -200,9 +200,13 @@
 
     <footer class="muted">
       <span class="footer-links">
-        {{ range $p := (slice "/health" "/ready" "/version" "/metrics" "/events" "/api/recent" "/api/checks") }}
-        <button class="linkbtn mono" type="button" data-copy="{{ $p }}">{{ $p }}</button>
-        {{ end }}
+        <button class="linkbtn mono" type="button" data-copy="/health">/health</button>
+        <button class="linkbtn mono" type="button" data-copy="/ready">/ready</button>
+        <button class="linkbtn mono" type="button" data-copy="/version">/version</button>
+        <button class="linkbtn mono" type="button" data-copy="/metrics">/metrics</button>
+        <button class="linkbtn mono" type="button" data-copy="/events">/events</button>
+        <button class="linkbtn mono" type="button" data-copy="/api/recent">/api/recent</button>
+        <button class="linkbtn mono" type="button" data-copy="/api/checks">/api/checks</button>
       </span>
       <span>• <a href="https://portal.nalyx.dev/#/developers" target="_blank" rel="noopener">HVO portal</a></span>
     </footer>

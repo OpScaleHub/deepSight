@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
@@ -250,9 +251,15 @@ func (s *Server) dashboardHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
-	if err := tmpl.Execute(w, data); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
+	// Render to a buffer first: a template error must not leave a half page
+	// behind with a misleading status code.
+	var page bytes.Buffer
+	if err := tmpl.Execute(&page, data); err != nil {
+		log.Printf("render dashboard: %v", err)
+		http.Error(w, "dashboard render failed", http.StatusInternalServerError)
+		return
 	}
+	_, _ = w.Write(page.Bytes())
 }
 
 // (env endpoint removed — sensitive envs are not exposed via HTTP)
@@ -477,10 +484,17 @@ func (s *Server) sseHandler(w http.ResponseWriter, r *http.Request) {
 // response writer wrapper to capture status
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status      int
+	wroteHeader bool
 }
 
 func (r *statusRecorder) WriteHeader(code int) {
+	// Only the first header write counts, exactly like net/http: a later call
+	// (e.g. http.Error after a partial render) must not rewrite history.
+	if r.wroteHeader {
+		return
+	}
+	r.wroteHeader = true
 	r.status = code
 	r.ResponseWriter.WriteHeader(code)
 }

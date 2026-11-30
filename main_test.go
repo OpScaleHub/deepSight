@@ -86,6 +86,23 @@ func TestSecurityHeadersAndAccounting(t *testing.T) {
 	}
 }
 
+func TestDashboardRenders(t *testing.T) {
+	s := testServer()
+	s.addRecent(recentRequest{Time: time.Now(), Method: http.MethodGet, Path: "/", Route: "/", Status: 200, DurationMs: 1})
+	rr := httptest.NewRecorder()
+	s.dashboardHandler(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %.200s", rr.Code, rr.Body.String())
+	}
+	body := rr.Body.String()
+	for _, want := range []string{"</html>", "Recent requests", "Dependency checks", "Chaos", "p95"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("dashboard missing %q", want)
+		}
+	}
+}
+
 func TestDrainReturnsServiceUnavailable(t *testing.T) {
 	s := testServer()
 	s.draining = 1
