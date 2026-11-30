@@ -4,24 +4,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark light">
   <title>deepSight — Uptime Dashboard</title>
   <link rel="stylesheet" href="/static/style.css">
-  <style>
-    /* small in-template fallback styles */
-    body {
-      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
-      background: #0f1724;
-      color: #e6eef8;
-    }
-  </style>
+  <script>
+    // Apply the saved theme before paint to avoid a flash.
+    (function () {
+      try {
+        var t = localStorage.getItem('deepsight.theme');
+        if (t) document.documentElement.setAttribute('data-theme', t);
+      } catch (e) { }
+    })();
+  </script>
   {{hvoRUM}}
 </head>
 
 <body>
   <div class="container">
     <header>
-      <h1>deepSight</h1>
-      <p class="muted">simple uptime & runtime dashboard</p>
+      <div class="brand">
+        <h1>deepSight</h1>
+        <p class="muted">simple uptime &amp; runtime dashboard</p>
+      </div>
+      <div class="header-actions">
+        <span class="pill" id="env-pill">{{ if .Build.Environment }}{{ .Build.Environment }}{{ else }}local{{ end }}</span>
+        <span class="pill pill-ok" id="status-pill">live</span>
+        <button class="ghost" id="btn-theme" type="button" title="Toggle light/dark theme">theme</button>
+      </div>
     </header>
 
     <section class="grid">
@@ -40,18 +49,56 @@
       <div class="card">
         <h3>Host</h3>
         <div id="hostname" class="muted">{{ .Hostname }}</div>
-        <div class="muted">Go: <span id="goversion">{{ .GoVersion }}</span> • Goroutines: <span id="goroutines">{{
-            .NumGoroutine }}</span></div>
+        <div class="muted">Go: <span id="goversion">{{ .GoVersion }}</span> • Goroutines: <span id="goroutines">{{ .NumGoroutine }}</span></div>
       </div>
 
       <div class="card">
         <h3>Memory</h3>
         <div id="memAlloc" class="big">{{ printf "%.2f" .MemAllocMB }} MiB</div>
+        <div class="muted">live heap allocation</div>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <h3>Release</h3>
+        <dl class="kv">
+          <dt>version</dt>
+          <dd>{{ .Build.Version }}</dd>
+          <dt>commit</dt>
+          <dd>
+            {{ if .Build.CommitShort }}<code>{{ .Build.CommitShort }}</code>{{ if .Build.Dirty }} <span class="badge badge-warn">dirty</span>{{ end }}{{ else }}<span class="muted">unknown</span>{{ end }}
+          </dd>
+          <dt>environment</dt>
+          <dd>{{ if .Build.Environment }}{{ .Build.Environment }}{{ else }}<span class="muted">local</span>{{ end }}</dd>
+          {{ if .Build.CommitTime }}<dt>committed</dt><dd>{{ .Build.CommitTime }}</dd>{{ end }}
+          <dt>module</dt>
+          <dd class="mono small">{{ .Build.Module }}{{ if .Build.ModuleVersion }} <span class="muted">{{ .Build.ModuleVersion }}</span>{{ end }}</dd>
+        </dl>
+        <div class="badges">
+          <span class="badge {{ if .Build.Tracing }}badge-ok{{ else }}badge-off{{ end }}">tracing {{ if .Build.Tracing }}on{{ else }}off{{ end }}</span>
+          <span class="badge {{ if .Build.RUM }}badge-ok{{ else }}badge-off{{ end }}">RUM {{ if .Build.RUM }}on{{ else }}off{{ end }}</span>
+          <a class="badge badge-link" href="/api/build" target="_blank" rel="noopener">/api/build</a>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Latency &amp; errors <span class="muted small">last {{ .SLO.Window }} requests</span></h3>
+        <div class="metrics-row">
+          <div><div class="metric-label">p50</div><div class="metric">{{ .SLO.P50Ms }}<span class="unit">ms</span></div></div>
+          <div><div class="metric-label">p95</div><div class="metric">{{ .SLO.P95Ms }}<span class="unit">ms</span></div></div>
+          <div><div class="metric-label">p99</div><div class="metric">{{ .SLO.P99Ms }}<span class="unit">ms</span></div></div>
+          <div><div class="metric-label">errors</div><div class="metric" id="error-rate">{{ pct .SLO.ErrorRate }}</div></div>
+        </div>
+        <div class="muted small" id="slo-detail">{{ .SLO.Count }} measured • avg {{ printf "%.1f" .SLO.AvgMs }}ms • max {{ .SLO.MaxMs }}ms • {{ .SLO.RequestsPerMin }} req/min</div>
       </div>
     </section>
 
     <section class="chart card">
-      <h3>Requests (last 60s)</h3>
+      <div class="chart-head">
+        <h3>Requests (last 60s)</h3>
+        <div class="muted small" id="chart-scale">peak 1/s</div>
+      </div>
       <div id="sparkline" class="sparkline">
         {{ range .BarHeights }}
         <div class="bar" data-h="{{ . }}" title="{{ . }}"></div>
@@ -59,10 +106,86 @@
       </div>
     </section>
 
+    <section class="card">
+      <div class="chart-head">
+        <h3>Recent requests</h3>
+        <span class="muted small">newest first • <a href="/api/recent?limit=100" target="_blank" rel="noopener">/api/recent</a></span>
+      </div>
+      <div class="table-wrap">
+        <table class="table" id="recent-table">
+          <thead>
+            <tr><th>time</th><th>method</th><th>route</th><th>status</th><th>ms</th><th>client</th></tr>
+          </thead>
+          <tbody>
+            {{ range .Recent }}
+            <tr>
+              <td class="mono">{{ .Time.Format "15:04:05" }}</td>
+              <td>{{ .Method }}</td>
+              <td class="mono">{{ .Route }}</td>
+              <td><span class="status {{ if ge .Status 500 }}status-bad{{ else if ge .Status 400 }}status-warn{{ else }}status-ok{{ end }}">{{ .Status }}</span></td>
+              <td>{{ .DurationMs }}</td>
+              <td class="mono small">{{ .ClientIP }}</td>
+            </tr>
+            {{ else }}
+            <tr><td colspan="6" class="muted">no requests recorded yet</td></tr>
+            {{ end }}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="grid">
+      <div class="card">
+        <div class="chart-head">
+          <h3>Dependency checks</h3>
+          <span class="muted small"><a href="/api/checks" target="_blank" rel="noopener">/api/checks</a></span>
+        </div>
+        <ul class="checks" id="checks-list">
+          {{ range .Checks }}
+          <li class="check {{ if .Up }}check-ok{{ else }}check-bad{{ end }}">
+            <span class="dot"></span>
+            <span class="check-name">{{ .Name }}</span>
+            <span class="muted small">{{ .LatencyMs }}ms</span>
+            <span class="muted small mono">{{ if .Error }}{{ .Error }}{{ else }}HTTP {{ .Status }}{{ end }}</span>
+          </li>
+          {{ else }}
+          <li class="muted small">no checks yet</li>
+          {{ end }}
+        </ul>
+        <p class="muted small">Set <code>DEEPSIGHT_CHECKS="name=url"</code> to check your own dependencies.</p>
+      </div>
+
+      <div class="card">
+        <div class="chart-head">
+          <h3>Chaos <span class="muted small">this browser only</span></h3>
+          <span class="badge badge-off" id="chaos-badge">off</span>
+        </div>
+        {{ if .ChaosEnabled }}
+        <form id="chaos-form" class="chaos-form">
+          <label>Error rate
+            <input id="chaos-error" type="number" min="0" max="1" step="0.05" value="0">
+          </label>
+          <label>Latency (ms)
+            <input id="chaos-latency" type="number" min="0" max="5000" step="50" value="0">
+          </label>
+          <label>Jitter (ms)
+            <input id="chaos-jitter" type="number" min="0" max="2000" step="50" value="0">
+          </label>
+          <div class="chaos-actions">
+            <button type="submit">Apply</button>
+            <button type="button" class="ghost" id="chaos-off">Disable</button>
+          </div>
+        </form>
+        <p class="muted small">Faults apply to this browser's requests (never to probes, metrics or the dashboard), so HVO insights and traces get real signals without affecting other visitors.</p>
+        {{ else }}
+        <p class="muted small">Chaos injection is disabled (<code>DEEPSIGHT_ALLOW_CHAOS=0</code>).</p>
+        {{ end }}
+      </div>
+    </section>
+
     <section class="card client">
       <h3>Client</h3>
-      <div id="clientInfo" class="muted small">{{ .ClientIP }} • <strong>{{ .ClientMethod }}</strong> {{ .ClientPath }}
-      </div>
+      <div id="clientInfo" class="muted small">{{ .ClientIP }} • <strong>{{ .ClientMethod }}</strong> {{ .ClientPath }}</div>
       <div id="clientUA" class="muted small">UA: {{ .ClientUA }}</div>
 
       <details class="muted headers" style="margin-top:8px">
@@ -75,7 +198,14 @@
       </details>
     </section>
 
-    <footer class="muted">/health • /metrics • container-ready for k8s</footer>
+    <footer class="muted">
+      <span class="footer-links">
+        {{ range $p := (slice "/health" "/ready" "/version" "/metrics" "/events" "/api/recent" "/api/checks") }}
+        <button class="linkbtn mono" type="button" data-copy="{{ $p }}">{{ $p }}</button>
+        {{ end }}
+      </span>
+      <span>• <a href="https://portal.nalyx.dev/#/developers" target="_blank" rel="noopener">HVO portal</a></span>
+    </footer>
   </div>
 
   <section class="container interactive" style="max-width:1100px;margin:20px auto;padding:6px">
@@ -87,16 +217,20 @@
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <button id="btn-version">Get /version</button>
             <button id="btn-ready">Check /ready</button>
+            {{ if .TestEndpoints }}
             <button id="btn-toggle-ready">Toggle readiness</button>
-            <a class="muted" href="/debug/pprof/" target="_blank">pprof</a>
+            {{ else }}
+            <button id="btn-toggle-ready" disabled title="DEEPSIGHT_ALLOW_TEST_ENDPOINTS is not set">Toggle readiness (disabled)</button>
+            {{ end }}
+            <a class="muted" href="/debug/pprof/" target="_blank" rel="noopener">pprof</a>
           </div>
         </div>
 
         <div style="flex:1 1 420px;min-width:300px;display:grid;grid-template-columns:1fr 1fr;gap:12px">
           <pre id="out-version"
-            style="white-space:pre-wrap;word-break:break-word;background:#071025;padding:8px;border-radius:6px;min-height:60px">/version output</pre>
+            style="white-space:pre-wrap;word-break:break-word;background:var(--panel);padding:8px;border-radius:6px;min-height:60px">/version output</pre>
           <pre id="out-ready"
-            style="white-space:pre-wrap;word-break:break-word;background:#071025;padding:8px;border-radius:6px;min-height:60px">/ready output</pre>
+            style="white-space:pre-wrap;word-break:break-word;background:var(--panel);padding:8px;border-radius:6px;min-height:60px">/ready output</pre>
         </div>
 
         <div style="flex:0 0 420px;min-width:320px">
@@ -104,19 +238,19 @@
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:nowrap">
             <label class="muted">RPS:</label>
             <input id="load-rps" type="number" value="10" min="1"
-              style="width:80px;padding:6px;border-radius:4px;background:#071025;color:var(--text);border:1px solid rgba(255,255,255,0.03)">
+              style="width:80px;padding:6px;border-radius:4px;background:var(--panel);color:var(--text);border:1px solid var(--line)">
             <label class="muted">Duration (s):</label>
             <input id="load-dur" type="number" value="10" min="1"
-              style="width:80px;padding:6px;border-radius:4px;background:#071025;color:var(--text);border:1px solid rgba(255,255,255,0.03)">
+              style="width:80px;padding:6px;border-radius:4px;background:var(--panel);color:var(--text);border:1px solid var(--line)">
             <label class="muted">Mode:</label>
             <select id="load-mode"
-              style="padding:6px;border-radius:4px;background:#071025;color:var(--text);border:1px solid rgba(255,255,255,0.03)">
+              style="padding:6px;border-radius:4px;background:var(--panel);color:var(--text);border:1px solid var(--line)">
               <option value="fixed">fixed</option>
               <option value="ramp" selected>ramp</option>
             </select>
             <label class="muted">Curve:</label>
             <select id="curve-type"
-              style="padding:6px;border-radius:4px;background:#071025;color:var(--text);border:1px solid rgba(255,255,255,0.03)">
+              style="padding:6px;border-radius:4px;background:var(--panel);color:var(--text);border:1px solid var(--line)">
               <option value="linear">linear</option>
               <option value="sigmoid" selected>sigmoid</option>
               <option value="expo">exponential</option>
@@ -128,19 +262,19 @@
                   <label class="muted" style="font-size:12px">Up</label>
                   <input id="phase-up-range" type="range" min="0" max="100" value="70" style="width:80px">
                   <input id="phase-up" type="number" value="70" min="0" max="100"
-                    style="width:56px;padding:4px;border-radius:4px;background:#071025;color:var(--text);border:1px solid rgba(255,255,255,0.03)">
+                    style="width:56px;padding:4px;border-radius:4px;background:var(--panel);color:var(--text);border:1px solid var(--line)">
                 </div>
                 <div style="display:flex;flex-direction:column;align-items:center;width:84px">
                   <label class="muted" style="font-size:12px">Hold</label>
                   <input id="phase-hold-range" type="range" min="0" max="100" value="20" style="width:80px">
                   <input id="phase-hold" type="number" value="20" min="0" max="100"
-                    style="width:56px;padding:4px;border-radius:4px;background:#071025;color:var(--text);border:1px solid rgba(255,255,255,0.03)">
+                    style="width:56px;padding:4px;border-radius:4px;background:var(--panel);color:var(--text);border:1px solid var(--line)">
                 </div>
                 <div style="display:flex;flex-direction:column;align-items:center;width:84px">
                   <label class="muted" style="font-size:12px">Down</label>
                   <input id="phase-down-range" type="range" min="0" max="100" value="10" style="width:80px">
                   <input id="phase-down" type="number" value="10" min="0" max="100"
-                    style="width:56px;padding:4px;border-radius:4px;background:#071025;color:var(--text);border:1px solid rgba(255,255,255,0.03)">
+                    style="width:56px;padding:4px;border-radius:4px;background:var(--panel);color:var(--text);border:1px solid var(--line)">
                 </div>
               </div>
               <div id="phase-summary" style="font-size:12px;color:var(--muted)">Normalized: Up 0.70 • Hold 0.20 • Down
@@ -148,7 +282,7 @@
             </div>
           </div>
           <div style="display:flex;gap:8px;align-items:center;margin-top:8px">
-            <svg id="load-curve" width="240" height="60" style="background:#071025;border-radius:6px"></svg>
+            <svg id="load-curve" width="240" height="60" style="background:var(--panel);border-radius:6px"></svg>
             <div style="display:flex;gap:8px;align-items:center">
               <button id="btn-start-load">Start load</button>
               <button id="btn-stop-load" disabled>Stop load</button>
@@ -158,7 +292,6 @@
         </div>
       </div>
     </div>
-  </section>
   </section>
 
   <div id="overlay-tooltip" class="tooltip" aria-hidden="true"></div>
@@ -175,6 +308,40 @@
       } catch (e) {
         // noop
       }
+    })();
+
+    // theme toggle
+    (function () {
+      var btn = document.getElementById('btn-theme');
+      function apply(theme) {
+        if (theme) document.documentElement.setAttribute('data-theme', theme);
+        else document.documentElement.removeAttribute('data-theme');
+      }
+      btn.addEventListener('click', function () {
+        var cur = document.documentElement.getAttribute('data-theme');
+        var next = cur === 'light' ? 'dark' : 'light';
+        apply(next);
+        try { localStorage.setItem('deepsight.theme', next); } catch (e) { }
+      });
+    })();
+
+    // copy endpoint paths
+    (function () {
+      document.querySelectorAll('[data-copy]').forEach(function (el) {
+        el.addEventListener('click', function () {
+          var text = location.origin + el.getAttribute('data-copy');
+          var done = function () {
+            var old = el.textContent;
+            el.textContent = 'copied';
+            setTimeout(function () { el.textContent = old; }, 1200);
+          };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, done);
+          } else {
+            done();
+          }
+        });
+      });
     })();
 
     // small helper to fetch and show JSON/text
@@ -194,10 +361,169 @@
       try {
         // flip readiness
         const res = await fetch('/toggle-ready');
-        const j = await res.json();
-        document.getElementById('out-ready').textContent = JSON.stringify(j, null, 2);
+        const txt = await res.text();
+        try {
+          document.getElementById('out-ready').textContent = JSON.stringify(JSON.parse(txt), null, 2);
+        } catch (e) {
+          document.getElementById('out-ready').textContent = txt;
+        }
       } catch (e) { document.getElementById('out-ready').textContent = String(e); }
     });
+
+    // shared row renderer for the recent-requests table
+    function renderRecent(rows) {
+      var body = document.querySelector('#recent-table tbody');
+      if (!body) return;
+      body.textContent = '';
+      if (!rows || !rows.length) {
+        var tr = document.createElement('tr');
+        var td = document.createElement('td');
+        td.colSpan = 6; td.className = 'muted'; td.textContent = 'no requests recorded yet';
+        tr.appendChild(td); body.appendChild(tr);
+        return;
+      }
+      rows.forEach(function (r) {
+        var tr = document.createElement('tr');
+
+        var t = document.createElement('td'); t.className = 'mono';
+        t.textContent = new Date(r.time).toLocaleTimeString();
+        tr.appendChild(t);
+
+        var m = document.createElement('td'); m.textContent = r.method; tr.appendChild(m);
+
+        var route = document.createElement('td'); route.className = 'mono'; route.textContent = r.route; tr.appendChild(route);
+
+        var st = document.createElement('td');
+        var badge = document.createElement('span');
+        badge.className = 'status ' + (r.status >= 500 ? 'status-bad' : (r.status >= 400 ? 'status-warn' : 'status-ok'));
+        badge.textContent = r.status;
+        st.appendChild(badge); tr.appendChild(st);
+
+        var d = document.createElement('td'); d.textContent = r.duration_ms; tr.appendChild(d);
+
+        var c = document.createElement('td'); c.className = 'mono small'; c.textContent = r.client_ip || ''; tr.appendChild(c);
+
+        body.appendChild(tr);
+      });
+    }
+
+    function renderSLO(s) {
+      if (!s) return;
+      var er = document.getElementById('error-rate');
+      if (er) er.textContent = (s.error_rate * 100).toFixed(1) + '%';
+      var det = document.getElementById('slo-detail');
+      if (det) det.textContent = s.count + ' measured • avg ' + s.avg_ms.toFixed(1) + 'ms • max ' + s.max_ms + 'ms • ' + s.requests_per_min + ' req/min';
+    }
+
+    // poll recent requests (the dashboard already rendered the first 20)
+    (function () {
+      async function poll() {
+        try {
+          const res = await fetch('/api/recent?limit=20', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          renderRecent(data.requests);
+          renderSLO(data.slo);
+        } catch (e) { /* noop */ }
+      }
+      poll();
+      setInterval(poll, 3000);
+    })();
+
+    // dependency checks
+    (function () {
+      function renderChecks(checks) {
+        var list = document.getElementById('checks-list');
+        if (!list) return;
+        list.textContent = '';
+        if (!checks || !checks.length) {
+          var li = document.createElement('li');
+          li.className = 'muted small';
+          li.textContent = 'no checks configured';
+          list.appendChild(li);
+          return;
+        }
+        checks.forEach(function (c) {
+          var li = document.createElement('li');
+          li.className = 'check ' + (c.up ? 'check-ok' : 'check-bad');
+
+          var dot = document.createElement('span'); dot.className = 'dot'; li.appendChild(dot);
+
+          var name = document.createElement('span'); name.className = 'check-name'; name.textContent = c.name; li.appendChild(name);
+
+          var lat = document.createElement('span'); lat.className = 'muted small'; lat.textContent = (c.latency_ms || 0) + 'ms'; li.appendChild(lat);
+
+          var detail = document.createElement('span'); detail.className = 'muted small mono';
+          detail.textContent = c.error ? c.error : ('HTTP ' + c.status);
+          li.appendChild(detail);
+
+          list.appendChild(li);
+        });
+      }
+      async function poll() {
+        try {
+          const res = await fetch('/api/checks', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          renderChecks(data.checks);
+        } catch (e) { /* noop */ }
+      }
+      poll();
+      setInterval(poll, 10000);
+    })();
+
+    // chaos controls (per-browser cookie)
+    (function () {
+      var form = document.getElementById('chaos-form');
+      if (!form) return;
+      var badge = document.getElementById('chaos-badge');
+
+      function show(cfg) {
+        var on = cfg && (cfg.error > 0 || cfg.latency_ms > 0);
+        if (badge) {
+          badge.textContent = on ? 'on' : 'off';
+          badge.className = 'badge ' + (on ? 'badge-warn' : 'badge-off');
+        }
+        if (!cfg) return;
+        document.getElementById('chaos-error').value = cfg.error || 0;
+        document.getElementById('chaos-latency').value = cfg.latency_ms || 0;
+        document.getElementById('chaos-jitter').value = cfg.jitter_ms || 0;
+      }
+
+      async function load() {
+        try {
+          const res = await fetch('/chaos', { cache: 'no-store' });
+          if (!res.ok) return;
+          const data = await res.json();
+          show(data.chaos);
+        } catch (e) { /* noop */ }
+      }
+
+      form.addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var body = new URLSearchParams({
+          error: document.getElementById('chaos-error').value || '0',
+          latency: document.getElementById('chaos-latency').value || '0',
+          jitter: document.getElementById('chaos-jitter').value || '0'
+        });
+        try {
+          const res = await fetch('/chaos', { method: 'POST', body: body });
+          const data = await res.json();
+          show(data.chaos);
+        } catch (e) { /* noop */ }
+      });
+
+      var off = document.getElementById('chaos-off');
+      off.addEventListener('click', async function () {
+        try {
+          const res = await fetch('/chaos?off=1', { method: 'POST' });
+          const data = await res.json();
+          show(data.chaos);
+        } catch (e) { /* noop */ }
+      });
+
+      load();
+    })();
 
     // connect to SSE for live updates with reconnect
     (function () {
@@ -216,6 +542,7 @@
             var elMem = document.getElementById('memAlloc'); if (elMem) elMem.textContent = d.mem_alloc_mb.toFixed(2) + ' MiB';
             var elGr = document.getElementById('goroutines'); if (elGr) elGr.textContent = d.goroutines;
             var elUp = document.getElementById('uptime'); if (elUp) elUp.textContent = d.uptime;
+            renderSLO(d.slo);
             // update sparkline bars smoothly using raw counts (FIFO ordered)
             var counts = d.counts || [];
             // keep last counts available for tooltip comparisons
@@ -240,7 +567,7 @@
               }
             } else if (counts.length) {
               // rebuild bars from counts
-              sp.innerHTML = '';
+              sp.textContent = '';
               counts.forEach(function (c) {
                 var h = Math.max(2, Math.round((c / max) * chartH));
                 var b = document.createElement('div');
@@ -251,6 +578,8 @@
                 sp.appendChild(b);
               });
             }
+            var scaleEl = document.getElementById('chart-scale');
+            if (scaleEl) scaleEl.textContent = 'peak ' + max + '/s';
             // render overlay of planned schedule if present
             if (window.__plannedSchedule && window.__plannedSchedule.length) {
               // draw overlay heights onto small semi-transparent bars atop sparkline
@@ -304,7 +633,17 @@
             if (d.client_ua) { var cua = document.getElementById('clientUA'); if (cua) cua.textContent = 'UA: ' + d.client_ua; }
             if (d.client_headers) {
               var ul = document.getElementById('clientHeadersList');
-              if (ul) { ul.innerHTML = ''; for (var k in d.client_headers) { var li = document.createElement('li'); li.innerHTML = '<strong>' + k + ':</strong> ' + d.client_headers[k]; ul.appendChild(li); } }
+              if (ul) {
+                ul.textContent = '';
+                Object.keys(d.client_headers).forEach(function (k) {
+                  var li = document.createElement('li');
+                  var strong = document.createElement('strong');
+                  strong.textContent = k + ':';
+                  li.appendChild(strong);
+                  li.appendChild(document.createTextNode(' ' + d.client_headers[k]));
+                  ul.appendChild(li);
+                });
+              }
             }
           } catch (e) { /* noop */ }
         };
@@ -388,7 +727,7 @@
       loadInterval = setInterval(function () {
         var curRps = schedule[idx] || 0;
         for (var i = 0; i < curRps; i++) {
-          fetch('/whoami').then(() => { loadRequests++; }).catch(() => { });
+          fetch('/health').then(() => { loadRequests++; }).catch(() => { });
         }
         elapsed++;
         idx++;
@@ -432,7 +771,16 @@
           if (!ov) { tip.classList.remove('visible'); tip.setAttribute('aria-hidden', 'true'); return; }
           var planned = ov.getAttribute('data-planned') || '0';
           var idx = ov.getAttribute('data-index') || '';
-          tip.innerHTML = '<strong>' + planned + ' rps</strong><br><span style="font-size:11px;color:var(--muted)">sec: ' + idx + '</span>';
+          tip.textContent = '';
+          var strong = document.createElement('strong');
+          strong.textContent = planned + ' rps';
+          tip.appendChild(strong);
+          tip.appendChild(document.createElement('br'));
+          var span = document.createElement('span');
+          span.style.fontSize = '11px';
+          span.style.color = 'var(--muted)';
+          span.textContent = 'sec: ' + idx;
+          tip.appendChild(span);
           tip.style.left = (ev.clientX) + 'px';
           tip.style.top = (ev.clientY - 12) + 'px';
           tip.classList.add('visible'); tip.setAttribute('aria-hidden', 'false');

@@ -3,9 +3,23 @@
 A tiny Go web app that provides a simple uptime and runtime dashboard. Built to run in a container and as a Kubernetes pod.
 
 Features:
-- Dashboard: `/` — uptime, requests, host, memory, and a 60s sparkline
-- Health: `/health` — readiness/liveness friendly
-- Metrics: `/metrics` — simple Prometheus-friendly metrics
+- Dashboard: `/` — uptime, requests, host, memory, a 60s sparkline, release/commit card, p50/p95/p99 latency and error rate, recent requests, dependency checks, and per-browser chaos controls
+- Health: `/health`, readiness: `/ready`
+- Release info: `/version`, `/build`, `/api/build`
+- Metrics: `/metrics` — Prometheus (per-route counters, latency histogram, in-flight gauge, dependency gauges)
+- Recent traffic: `/api/recent?limit=50` — ring buffer + SLO summary
+- Dependency checks: `/api/checks` — opt-in probes with live status
+- Chaos: `/chaos` — opt-in, cookie-scoped latency/error injection for demos
+- HVO integration: OpenTelemetry traces and browser telemetry/session replay switch on automatically when HVO injects `OTEL_*` / `HVO_RUM_*`; nothing is tenant-specific
+
+Configuration (all optional):
+- `PORT` — listen port (default `8080`)
+- `DEEPSIGHT_CHECKS="name=url,name=url"` — dependency probes (a loopback `self` probe always runs)
+- `DEEPSIGHT_CHECK_INTERVAL` — probe interval as a Go duration (default `30s`)
+- `DEEPSIGHT_ALLOW_TEST_ENDPOINTS=1` — enables `/toggle-ready` and `/ready?delay=&status=` (off by default)
+- `DEEPSIGHT_ALLOW_CHAOS=0` — disables `/chaos` (on by default, per-browser only)
+- `DEEPSIGHT_PPROF=1` — mounts `/debug/pprof/` (off by default)
+- `DEEPSIGHT_VERSION`, `DEEPSIGHT_COMMIT` — override build metadata shown on the dashboard
 
 Quick start (local build):
 
@@ -42,7 +56,7 @@ kubectl port-forward svc/deepsight 8080:80
 
 Notes:
 - Update the image name in `k8s/deployment.yaml` to match your registry.
-- The app serves static files from `/static` and templates from `templates` at runtime — the Dockerfile copies the full repo before building.
+- Templates and static files are embedded into the binary with `go:embed`.
 
 # adding CD
 ---

@@ -1,11 +1,11 @@
 # Start from the official Golang image for building the app
-FROM golang:1.25 AS builder
+FROM golang:1.26 AS builder
 
 WORKDIR /app
 
-# Copy go mod file and download dependencies. If a go.sum exists it will be created by `go mod download`/`go mod tidy`.
-COPY go.mod ./
-RUN go mod download || true
+# Copy go mod files and download dependencies first so layers cache well.
+COPY go.mod go.sum ./
+RUN go mod download
 
 # Copy the source code
 COPY . .
@@ -14,7 +14,9 @@ COPY . .
 # is statically linked and runnable in the lightweight final image.
 ENV CGO_ENABLED=0
 ENV GOOS=linux
-RUN go build -ldflags="-s -w" -o main .
+ARG VERSION=dev
+ARG COMMIT=
+RUN go build -trimpath -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" -o main .
 
 # Create a lightweight image for running
 FROM scratch
