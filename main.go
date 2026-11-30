@@ -377,6 +377,17 @@ func (s *Server) metricsHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintf(w, "goroutines %d\n", runtime.NumGoroutine())
 }
 
+// demoHandler is the only path chaos injection touches. Use it (or the load
+// tester) to produce slow/failing requests that HVO can trace and group.
+func (s *Server) demoHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]any{
+		"ok":      true,
+		"message": "chaos target",
+		"time":    time.Now().UTC(),
+	})
+}
+
 func (s *Server) recentHandler(w http.ResponseWriter, r *http.Request) {
 	limit := 50
 	if v := r.URL.Query().Get("limit"); v != "" {
@@ -619,6 +630,7 @@ func main() {
 	mux.HandleFunc("/api/checks", srv.checksHandler)
 	mux.HandleFunc("/api/build", srv.buildHandler)
 	mux.HandleFunc("/chaos", srv.chaosHandler)
+	mux.HandleFunc("/demo", srv.demoHandler)
 
 	// pprof endpoints (useful for debugging)
 	// Go's profiler exposes internals and can pin a CPU on request: only

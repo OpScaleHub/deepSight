@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 )
 
@@ -106,14 +105,11 @@ func applyChaos(w http.ResponseWriter, r *http.Request, cfg chaosConfig) string 
 	return applied
 }
 
-// The dashboard itself, probes, metrics and streams stay usable; only the
-// request paths a visitor is actively testing are affected.
+// Only the dedicated demo endpoint is affected. The dashboard, its APIs,
+// probes, metrics and streams never are, so enabling chaos cannot break the
+// page that controls it.
 func chaosExempt(path string) bool {
-	switch path {
-	case "/", "/health", "/ready", "/metrics", "/metrics-plain", "/events", "/chaos":
-		return true
-	}
-	return strings.HasPrefix(path, "/static/") || strings.HasPrefix(path, "/debug/pprof")
+	return path != "/demo"
 }
 
 func (s *Server) chaosHandler(w http.ResponseWriter, r *http.Request) {

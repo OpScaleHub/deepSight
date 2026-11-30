@@ -52,6 +52,7 @@ var knownRoutes = map[string]bool{
 	"/api/build":     true,
 	"/build":         true,
 	"/chaos":         true,
+	"/demo":          true,
 }
 
 // routeLabel keeps metric cardinality bounded: known endpoints keep their

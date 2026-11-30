@@ -9,7 +9,7 @@ Features:
 - Metrics: `/metrics` — Prometheus (per-route counters, latency histogram, in-flight gauge, dependency gauges)
 - Recent traffic: `/api/recent?limit=50` — ring buffer + SLO summary
 - Dependency checks: `/api/checks` — opt-in probes with live status
-- Chaos: `/chaos` — opt-in, cookie-scoped latency/error injection for demos
+- Chaos: `/chaos` plus the `/demo` target — opt-in, cookie-scoped latency/error injection for demos (only `/demo` is affected)
 - HVO integration: OpenTelemetry traces and browser telemetry/session replay switch on automatically when HVO injects `OTEL_*` / `HVO_RUM_*`; nothing is tenant-specific
 
 Configuration (all optional):
@@ -17,7 +17,7 @@ Configuration (all optional):
 - `DEEPSIGHT_CHECKS="name=url,name=url"` — dependency probes (a loopback `self` probe always runs)
 - `DEEPSIGHT_CHECK_INTERVAL` — probe interval as a Go duration (default `30s`)
 - `DEEPSIGHT_ALLOW_TEST_ENDPOINTS=1` — enables `/toggle-ready` and `/ready?delay=&status=` (off by default)
-- `DEEPSIGHT_ALLOW_CHAOS=0` — disables `/chaos` (on by default, per-browser only)
+- `DEEPSIGHT_ALLOW_CHAOS=0` — disables `/chaos` (on by default; faults only ever touch `/demo`, and only for the opted-in browser)
 - `DEEPSIGHT_PPROF=1` — mounts `/debug/pprof/` (off by default)
 - `DEEPSIGHT_VERSION`, `DEEPSIGHT_COMMIT` — override build metadata shown on the dashboard
 

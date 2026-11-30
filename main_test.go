@@ -153,7 +153,7 @@ func TestChaosConfigAndInjection(t *testing.T) {
 	}
 
 	raw, _ := json.Marshal(chaosConfig{Error: 1})
-	req := httptest.NewRequest(http.MethodGet, "/whoami", nil)
+	req := httptest.NewRequest(http.MethodGet, "/demo", nil)
 	req.AddCookie(&http.Cookie{Name: chaosCookie, Value: base64.RawURLEncoding.EncodeToString(raw)})
 	if got := chaosFromRequest(req); got.Error != 1 {
 		t.Fatalf("chaosFromRequest = %+v", got)
@@ -165,10 +165,43 @@ func TestChaosConfigAndInjection(t *testing.T) {
 		t.Fatalf("injected error not applied: applied=%q code=%d", applied, rr.Code)
 	}
 
-	rr = httptest.NewRecorder()
-	req = httptest.NewRequest(http.MethodGet, "/health", nil)
-	if applied := applyChaos(rr, req, chaosConfig{Error: 1}); applied != "" || rr.Code != http.StatusOK {
-		t.Fatalf("chaos should not touch /health: applied=%q code=%d", applied, rr.Code)
+	// Everything except /demo must stay unaffected: probes, the dashboard and
+	// its APIs are what the person uses to see and control the faults.
+	for _, path := range []string{"/health", "/ready", "/", "/api/recent", "/api/checks", "/metrics", "/events", "/chaos"} {
+		rr = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodGet, path, nil)
+		if applied := applyChaos(rr, req, chaosConfig{Error: 1}); applied != "" || rr.Code != http.StatusOK {
+			t.Fatalf("chaos must not touch %s: applied=%q code=%d", path, applied, rr.Code)
+		}
+	}
+}
+
+func TestChaosDoesNotBreakDashboard(t *testing.T) {
+	s := testServer()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", s.dashboardHandler)
+	mux.HandleFunc("/api/recent", s.recentHandler)
+	mux.HandleFunc("/demo", s.demoHandler)
+	handler := instrumentMiddleware(mux, s)
+
+	raw, _ := json.Marshal(chaosConfig{Error: 1})
+	cookie := &http.Cookie{Name: chaosCookie, Value: base64.RawURLEncoding.EncodeToString(raw)}
+	send := func(path string) int {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.AddCookie(cookie)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		return rr.Code
+	}
+
+	if code := send("/"); code != http.StatusOK {
+		t.Errorf("dashboard with chaos enabled = %d, want 200", code)
+	}
+	if code := send("/api/recent"); code != http.StatusOK {
+		t.Errorf("/api/recent with chaos enabled = %d, want 200", code)
+	}
+	if code := send("/demo"); code != http.StatusInternalServerError {
+		t.Errorf("/demo with chaos enabled = %d, want 500", code)
 	}
 }
 
