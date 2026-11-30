@@ -27,7 +27,7 @@
         <p class="muted">simple uptime &amp; runtime dashboard</p>
       </div>
       <div class="header-actions">
-        <span class="pill" id="env-pill">{{ if .Build.Environment }}{{ .Build.Environment }}{{ else }}local{{ end }}</span>
+        <span class="pill" id="env-pill">{{ if .Build.Environment }}{{ .Build.Environment }}{{ else if .Build.Tracing }}hvo{{ else }}local{{ end }}</span>
         <span class="pill pill-ok" id="status-pill">live</span>
         <button class="ghost" id="btn-theme" type="button" title="Toggle light/dark theme">theme</button>
       </div>
@@ -70,7 +70,7 @@
             {{ if .Build.CommitShort }}<code>{{ .Build.CommitShort }}</code>{{ if .Build.Dirty }} <span class="badge badge-warn">dirty</span>{{ end }}{{ else }}<span class="muted">unknown</span>{{ end }}
           </dd>
           <dt>environment</dt>
-          <dd>{{ if .Build.Environment }}{{ .Build.Environment }}{{ else }}<span class="muted">local</span>{{ end }}</dd>
+          <dd>{{ if .Build.Environment }}{{ .Build.Environment }}{{ else if .Build.Tracing }}<span class="muted" title="HVO did not inject an environment attribute">not reported</span>{{ else }}<span class="muted">local</span>{{ end }}</dd>
           {{ if .Build.CommitTime }}<dt>committed</dt><dd>{{ .Build.CommitTime }}</dd>{{ end }}
           <dt>module</dt>
           <dd class="mono small">{{ .Build.Module }}{{ if .Build.ModuleVersion }} <span class="muted">{{ .Build.ModuleVersion }}</span>{{ end }}</dd>
