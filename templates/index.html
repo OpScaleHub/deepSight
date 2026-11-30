@@ -178,7 +178,7 @@
           </div>
         </form>
         <div class="muted small" id="chaos-result">Faults apply only to <code>/demo</code> in this browser; the dashboard, probes and metrics keep working.</div>
-        <p class="muted small">Use the load tester below (it calls <code>/demo</code>) so HVO insights and traces get real slow/failing requests without affecting anyone else.</p>
+        <p class="muted small">Errors need an explicit <code>/demo?fail=1</code> opt-in, so a plain probe or a release check never sees a synthetic 5xx. The load tester uses that opt-in; only run error demos after a release has verified.</p>
         {{ else }}
         <p class="muted small">Chaos injection is disabled (<code>DEEPSIGHT_ALLOW_CHAOS=0</code>).</p>
         {{ end }}
@@ -533,10 +533,10 @@
         var out = document.getElementById('chaos-result');
         var t0 = performance.now();
         try {
-          const res = await fetch('/demo', { cache: 'no-store' });
-          out.textContent = 'GET /demo -> ' + res.status + ' in ' + Math.round(performance.now() - t0) + 'ms';
+          const res = await fetch('/demo?fail=1', { cache: 'no-store' });
+          out.textContent = 'GET /demo?fail=1 -> ' + res.status + ' in ' + Math.round(performance.now() - t0) + 'ms';
         } catch (e) {
-          out.textContent = 'GET /demo failed: ' + String(e);
+          out.textContent = 'GET /demo?fail=1 failed: ' + String(e);
         }
       });
 
@@ -745,7 +745,7 @@
       loadInterval = setInterval(function () {
         var curRps = schedule[idx] || 0;
         for (var i = 0; i < curRps; i++) {
-          fetch('/demo').then(() => { loadRequests++; }).catch(() => { });
+          fetch('/demo?fail=1').then(() => { loadRequests++; }).catch(() => { });
         }
         elapsed++;
         idx++;

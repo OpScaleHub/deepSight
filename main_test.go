@@ -153,13 +153,22 @@ func TestChaosConfigAndInjection(t *testing.T) {
 	}
 
 	raw, _ := json.Marshal(chaosConfig{Error: 1})
-	req := httptest.NewRequest(http.MethodGet, "/demo", nil)
+	req := httptest.NewRequest(http.MethodGet, "/demo?fail=1", nil)
 	req.AddCookie(&http.Cookie{Name: chaosCookie, Value: base64.RawURLEncoding.EncodeToString(raw)})
 	if got := chaosFromRequest(req); got.Error != 1 {
 		t.Fatalf("chaosFromRequest = %+v", got)
 	}
 
+	// A plain GET /demo must stay healthy even with error injection enabled:
+	// probes, scanners and HVO release verification must never see a synthetic
+	// 5xx. Errors require the explicit ?fail=1 opt-in.
 	rr := httptest.NewRecorder()
+	plain := httptest.NewRequest(http.MethodGet, "/demo", nil)
+	if applied := applyChaos(rr, plain, chaosConfig{Error: 1}); applied != "" || rr.Code != http.StatusOK {
+		t.Fatalf("plain /demo must not fail: applied=%q code=%d", applied, rr.Code)
+	}
+
+	rr = httptest.NewRecorder()
 	applied := applyChaos(rr, req, chaosConfig{Error: 1})
 	if applied != "error" || rr.Code != http.StatusInternalServerError || rr.Header().Get("X-Chaos") != "error" {
 		t.Fatalf("injected error not applied: applied=%q code=%d", applied, rr.Code)
@@ -200,8 +209,11 @@ func TestChaosDoesNotBreakDashboard(t *testing.T) {
 	if code := send("/api/recent"); code != http.StatusOK {
 		t.Errorf("/api/recent with chaos enabled = %d, want 200", code)
 	}
-	if code := send("/demo"); code != http.StatusInternalServerError {
-		t.Errorf("/demo with chaos enabled = %d, want 500", code)
+	if code := send("/demo"); code != http.StatusOK {
+		t.Errorf("plain /demo with error injection = %d, want 200", code)
+	}
+	if code := send("/demo?fail=1"); code != http.StatusInternalServerError {
+		t.Errorf("/demo?fail=1 with chaos enabled = %d, want 500", code)
 	}
 }
 

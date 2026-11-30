@@ -9,7 +9,7 @@ Features:
 - Metrics: `/metrics` — Prometheus (per-route counters, latency histogram, in-flight gauge, dependency gauges)
 - Recent traffic: `/api/recent?limit=50` — ring buffer + SLO summary
 - Dependency checks: `/api/checks` — opt-in probes with live status
-- Chaos: `/chaos` plus the `/demo` target — opt-in, cookie-scoped latency/error injection for demos (only `/demo` is affected)
+- Chaos: `/chaos` plus the `/demo?fail=1` target — opt-in, cookie-scoped latency/error injection for demos (only `/demo` is affected; errors require the `fail=1` opt-in so probes and release verification never see synthetic 5xx)
 - HVO integration: OpenTelemetry traces and browser telemetry/session replay switch on automatically when HVO injects `OTEL_*` / `HVO_RUM_*`; nothing is tenant-specific
 
 Configuration (all optional):

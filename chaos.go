@@ -72,6 +72,16 @@ func normalizeChaos(c chaosConfig) chaosConfig {
 	return c
 }
 
+// errorOptIn reports whether this request explicitly asked to receive injected
+// failures. Latency is harmless to apply implicitly, but a 5xx is not: probes,
+// release verification and public scanners treat any 5xx as a real outage, so
+// an error demo must never be triggered by a plain GET /demo. HVO auto-rolled
+// back a release because two hands-on /demo 500s landed inside its verify
+// window and looked like an 8.4% failure rate.
+func errorOptIn(r *http.Request) bool {
+	return r.URL.Query().Get("fail") == "1" || r.Header.Get("X-Chaos-Demo") == "1"
+}
+
 // applyChaos waits and/or injects a 500. It returns how it acted, if at all.
 func applyChaos(w http.ResponseWriter, r *http.Request, cfg chaosConfig) string {
 	if !cfg.active() || chaosExempt(r.URL.Path) {
@@ -91,7 +101,7 @@ func applyChaos(w http.ResponseWriter, r *http.Request, cfg chaosConfig) string 
 		applied = "latency"
 	}
 
-	if cfg.Error > 0 && rand.Float64() < cfg.Error {
+	if cfg.Error > 0 && errorOptIn(r) && rand.Float64() < cfg.Error {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("X-Chaos", "error")
 		w.WriteHeader(http.StatusInternalServerError)
