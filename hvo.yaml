@@ -4,8 +4,7 @@ type: web
 port: 8080
 health: /
 size: small
-expose:
-  host: {}
+expose: {}
 observe:
   rum: true        # HVO browser telemetry (page timings, errors); the page loads {{hvoRUM}}
   sessions: true   # session replay, watched in the HVO portal (inputs masked)
