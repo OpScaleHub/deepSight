@@ -118,7 +118,7 @@ jobs:
       - name: Set image name
         env:
           # Define the base image name. It will be converted to lowercase.
-          RAW_IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/deepsight
+          RAW_IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/deepsight/workload
         run: echo "IMAGE_NAME=$(echo ${{ env.RAW_IMAGE_NAME }} | tr '[:upper:]' '[:lower:]')" >> $GITHUB_ENV
 
       - name: Log in to GitHub Container Registry
@@ -135,7 +135,9 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ env.IMAGE_NAME }}:${{ steps.tag_version.outputs.new_tag }}
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ steps.tag_version.outputs.new_tag }}
+            ${{ env.IMAGE_NAME }}:latest
 
       - name: Push 'latest' tag
         run: |
