@@ -128,9 +128,14 @@ jobs:
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push multi-arch image via Makefile
-        run: |
-          make docker-buildx IMG=${{ env.IMAGE_NAME }}:${{ steps.tag_version.outputs.new_tag }} PLATFORMS=linux/amd64,linux/arm64
+      # The Makefile this used to call was removed; build the Dockerfile directly.
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE_NAME }}:${{ steps.tag_version.outputs.new_tag }}
 
       - name: Push 'latest' tag
         run: |
