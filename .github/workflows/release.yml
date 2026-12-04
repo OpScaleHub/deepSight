@@ -148,9 +148,12 @@ jobs:
     if: needs.determine_version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     steps:
+      # Only the binaries: the image build also uploads .dockerbuild
+      # records, which download-artifact can't extract.
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+          pattern: ${{ env.GO_APP_NAME }}-*
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.determine_version.outputs.new_version }}
