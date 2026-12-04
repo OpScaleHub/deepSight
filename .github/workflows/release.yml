@@ -13,34 +13,24 @@ env:
   GO_APP_NAME: deepsight
 
 jobs:
+  # One version per push to main, used by the image, the binaries and the
+  # GitHub release alike (a second version tool here made every release
+  # look already taken, so releases were skipped).
   determine_version:
     runs-on: ubuntu-latest
     outputs:
-      should_release: ${{ steps.versify.outputs.should_release }}
-      new_version: ${{ steps.versify.outputs.new_version }}
+      should_release: "true"
+      new_version: ${{ steps.tag_version.outputs.new_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Setup Versify
-        run: |
-          curl -L "https://github.com/OpScaleHub/versify/releases/latest/download/versify-linux-amd64.tar.gz" -o versify.tar.gz
-          tar -xzvf versify.tar.gz
-          chmod +x versify-linux-amd64
-          sudo mv versify-linux-amd64 /usr/local/bin/versify
-
-      - name: Run Versify and Check Tag
-        id: versify
-        run: |
-          VERSION=$(versify)
-          echo "Proposed version: $VERSION"
-          if git rev-parse "$VERSION" >/dev/null 2>&1; then
-            echo "should_release=false" >> $GITHUB_OUTPUT
-          else
-            echo "should_release=true" >> $GITHUB_OUTPUT
-            echo "new_version=$VERSION" >> $GITHUB_OUTPUT
-          fi
+      - name: Bump version and push tag
+        id: tag_version
+        uses: mathieudutour/github-tag-action@v6.2
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          default_bump: "patch" # v0.1.0 -> v0.1.1; feat: commits bump minor
 
   build_all:
     needs: determine_version
@@ -102,13 +92,6 @@ jobs:
         with:
           fetch-depth: 0 # Fetches all history for git-based versioning
 
-      - name: Bump version and push tag
-        id: tag_version
-        uses: mathieudutour/github-tag-action@v6.2
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          default_bump: "patch" # Bumps the patch version (e.g., v0.1.0 -> v0.1.1)
-
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
@@ -136,12 +119,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ${{ env.IMAGE_NAME }}:${{ steps.tag_version.outputs.new_tag }}
+            ${{ env.IMAGE_NAME }}:${{ needs.determine_version.outputs.new_version }}
             ${{ env.IMAGE_NAME }}:latest
-
-      - name: Push 'latest' tag
-        run: |
-          docker buildx imagetools create --tag ${{ env.IMAGE_NAME }}:latest ${{ env.IMAGE_NAME }}:${{ steps.tag_version.outputs.new_tag }}
 
   create_release:
     needs: [determine_version, build_all, publish_image]
