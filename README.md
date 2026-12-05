@@ -21,6 +21,21 @@ Configuration (all optional):
 - `DEEPSIGHT_PPROF=1` — mounts `/debug/pprof/` (off by default)
 - `DEEPSIGHT_VERSION`, `DEEPSIGHT_COMMIT` — override build metadata shown on the dashboard
 
+## Health
+
+To check the app is up, request `/health`. It needs no setup and keeps answering while the app is shutting down:
+
+```bash
+curl -i http://localhost:8080/health
+# HTTP 200  {"status":"ok","uptime":"1m2s"}
+```
+
+- `/ready` — readiness: `200` with `{"status":"ready"}`, or `503` when the app is not ready or is draining.
+- `/` — the dashboard; if it loads, the app is serving traffic.
+- `/version` — shows which commit is running.
+
+On a deployed app, use the same paths on its URL (for example `https://<your-app-host>/health`).
+
 Quick start (local build):
 
 ```bash
