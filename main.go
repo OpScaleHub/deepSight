@@ -629,6 +629,7 @@ func main() {
 	mux.HandleFunc("/api/recent", srv.recentHandler)
 	mux.HandleFunc("/api/checks", srv.checksHandler)
 	mux.HandleFunc("/api/build", srv.buildHandler)
+	mux.HandleFunc("/api/measure", measureIngestHandler.serve)
 	mux.HandleFunc("/chaos", srv.chaosHandler)
 	mux.HandleFunc("/demo", srv.demoHandler)
 

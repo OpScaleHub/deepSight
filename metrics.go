@@ -50,6 +50,7 @@ var knownRoutes = map[string]bool{
 	"/api/recent":    true,
 	"/api/checks":    true,
 	"/api/build":     true,
+	"/api/measure":   true,
 	"/build":         true,
 	"/chaos":         true,
 	"/demo":          true,
