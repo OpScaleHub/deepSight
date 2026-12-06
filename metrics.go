@@ -35,7 +35,20 @@ var (
 		Name: "deepsight_dependency_latency_ms",
 		Help: "Last measured latency of a configured dependency check",
 	}, []string{"name"})
+
+	promBuildInfo = prometheus.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "deepsight_build_info",
+		Help: "Always 1; labels carry the running version, commit and environment",
+	}, []string{"version", "commit", "environment"})
 )
+
+// registerExtraMetrics registers the browser vitals and build info collectors
+// and publishes the build info for this process.
+func registerExtraMetrics() {
+	prometheus.MustRegister(promWebVitalMs, promWebVitalCLS, promBuildInfo)
+	b := currentBuildInfo()
+	promBuildInfo.WithLabelValues(b.Version, b.CommitShort, b.Environment).Set(1)
+}
 
 var knownRoutes = map[string]bool{
 	"/":              true,
@@ -50,6 +63,7 @@ var knownRoutes = map[string]bool{
 	"/api/recent":    true,
 	"/api/checks":    true,
 	"/api/build":     true,
+	"/api/vitals":    true,
 	"/build":         true,
 	"/chaos":         true,
 	"/demo":          true,

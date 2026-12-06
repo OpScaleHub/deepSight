@@ -33,8 +33,10 @@ var embeddedFiles embed.FS
 var tmpl *template.Template
 
 func init() {
+	// The template's {{hvoRUM}} head slot carries HVO's browser snippet plus
+	// the Web Vitals collector (see vitals.go).
 	tmpl = template.Must(template.New("index.html").Funcs(template.FuncMap{
-		"hvoRUM": hvoRUM,
+		"hvoRUM": headSnippet,
 		"pct":    func(f float64) string { return fmt.Sprintf("%.1f%%", f*100) },
 	}).ParseFS(embeddedFiles, "templates/index.html"))
 }
@@ -629,6 +631,7 @@ func main() {
 	mux.HandleFunc("/api/recent", srv.recentHandler)
 	mux.HandleFunc("/api/checks", srv.checksHandler)
 	mux.HandleFunc("/api/build", srv.buildHandler)
+	mux.HandleFunc("/api/vitals", srv.vitalsHandler)
 	mux.HandleFunc("/chaos", srv.chaosHandler)
 	mux.HandleFunc("/demo", srv.demoHandler)
 
@@ -661,6 +664,8 @@ func main() {
 	prometheus.MustRegister(promHTTPInFlight)
 	prometheus.MustRegister(promCheckUp)
 	prometheus.MustRegister(promCheckLatency)
+	// browser Web Vitals histograms and the build info gauge
+	registerExtraMetrics()
 	prometheus.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "uptime_seconds",
 		Help: "Server uptime in seconds",
@@ -678,7 +683,7 @@ func main() {
 	// wrap with tracing, security/accounting middleware
 	handler := traced(instrumentMiddleware(mux, srv),
 		"/health", "/ready", "/metrics", "/metrics-plain", "/events",
-		"/static", "/api/recent", "/api/checks", "/api/build")
+		"/static", "/api/recent", "/api/checks", "/api/build", "/api/vitals")
 
 	server := &http.Server{
 		Addr:              addr,
