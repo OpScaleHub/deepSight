@@ -96,7 +96,7 @@ func TestDashboardRenders(t *testing.T) {
 		t.Fatalf("status = %d, body = %.200s", rr.Code, rr.Body.String())
 	}
 	body := rr.Body.String()
-	for _, want := range []string{"</html>", "Recent requests", "Dependency checks", "Chaos", "p95"} {
+	for _, want := range []string{"</html>", "Recent requests", "Dependency checks", "Chaos", "p95", "Latency heatmap", "/api/heatmap"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dashboard missing %q", want)
 		}

@@ -48,9 +48,10 @@ type Server struct {
 	// last request duration in ms
 	lastReqMs int64
 
-	// sliding window of per-second counts (last 60 seconds)
+	// sliding window of per-second counts and latency bands (last 60 seconds)
 	mu      sync.Mutex
 	buckets [60]uint64
+	latency [latencyCols][latencyRows]uint32
 	idx     int
 
 	// recent requests, newest at recentNext-1
@@ -84,14 +85,21 @@ func (s *Server) rotateLoop() {
 		s.mu.Lock()
 		s.idx = (s.idx + 1) % len(s.buckets)
 		s.buckets[s.idx] = 0
+		s.latency[s.idx] = [latencyRows]uint32{}
 		s.mu.Unlock()
 	}
 }
 
-func (s *Server) recordRequest() {
+// recordRequest adds one request to the current second's counters and latency
+// band. Keeping both updates under the same lock means the heatmap and the
+// request sparkline always describe the same window.
+func (s *Server) recordRequest(durationMs int64) {
 	atomic.AddUint64(&s.reqTotal, 1)
 	s.mu.Lock()
 	s.buckets[s.idx]++
+	if durationMs >= 0 {
+		s.latency[s.idx][latencyBand(durationMs)]++
+	}
 	s.mu.Unlock()
 	// Prometheus counter
 	promRequests.Inc()
@@ -486,6 +494,7 @@ func (s *Server) sseHandler(w http.ResponseWriter, r *http.Request) {
 				"client_path":      r.URL.Path,
 				"client_ua":        r.UserAgent(),
 				"slo":              s.sloSummary(),
+				"latency_heatmap":  s.latencyHeatmap(),
 			}
 			b, _ := json.Marshal(payload)
 			fmt.Fprintf(w, "data: %s\n\n", b)
@@ -579,7 +588,7 @@ func instrumentMiddleware(next http.Handler, s *Server) http.Handler {
 		ms := dur.Milliseconds()
 		atomic.StoreInt64(&s.lastReqMs, ms)
 		promLastReqMs.Set(float64(ms))
-		s.recordRequest()
+		s.recordRequest(ms)
 		promHTTPRequests.WithLabelValues(r.Method, route, strconv.Itoa(rec.status)).Inc()
 		promHTTPDuration.WithLabelValues(r.Method, route).Observe(dur.Seconds())
 
@@ -632,6 +641,7 @@ func main() {
 	mux.HandleFunc("/api/checks", srv.checksHandler)
 	mux.HandleFunc("/api/build", srv.buildHandler)
 	mux.HandleFunc("/api/vitals", srv.vitalsHandler)
+	mux.HandleFunc("/api/heatmap", srv.heatmapHandler)
 	mux.HandleFunc("/chaos", srv.chaosHandler)
 	mux.HandleFunc("/demo", srv.demoHandler)
 

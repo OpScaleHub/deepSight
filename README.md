@@ -4,6 +4,7 @@ A tiny Go web app that provides a simple uptime and runtime dashboard. Built to 
 
 Features:
 - Dashboard: `/` — uptime, requests, host, memory, a 60s sparkline, release/commit card, p50/p95/p99 latency and error rate, recent requests, dependency checks, and per-browser chaos controls
+- Latency heatmap: `/api/heatmap` — last 60s of request latency as one-second columns × latency bands, streamed live over `/events`
 - Health: `/health`, readiness: `/ready`
 - Release info: `/version`, `/build`, `/api/build`
 - Metrics: `/metrics` — Prometheus (per-route counters, latency histogram, in-flight gauge, dependency gauges)

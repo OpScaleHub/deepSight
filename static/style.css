@@ -195,6 +195,54 @@ header {
   pointer-events: auto
 }
 
+/* live latency heatmap */
+.heatmap-card {
+  margin-top: 16px
+}
+
+.heatmap-wrap {
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel)
+}
+
+#heatmap {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 5px
+}
+
+.heatmap-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 8px
+}
+
+.heatmap-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px
+}
+
+.heatmap-scale {
+  width: 140px;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(90deg,
+      hsl(220 85% 42%),
+      hsl(170 85% 48%),
+      hsl(110 85% 50%),
+      hsl(45 90% 55%),
+      hsl(0 85% 58%));
+  border: 1px solid var(--line)
+}
+
 /* key/value lists */
 .kv {
   display: grid;
