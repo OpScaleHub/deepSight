@@ -64,6 +64,7 @@ var knownRoutes = map[string]bool{
 	"/api/checks":    true,
 	"/api/build":     true,
 	"/api/vitals":    true,
+	"/api/heatmap":   true,
 	"/build":         true,
 	"/chaos":         true,
 	"/demo":          true,

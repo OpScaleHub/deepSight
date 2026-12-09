@@ -106,6 +106,25 @@
       </div>
     </section>
 
+    <section class="chart card heatmap-card">
+      <div class="chart-head">
+        <h3>Latency heatmap <span class="muted small">last 60s</span></h3>
+        <div class="muted small"><span id="heatmap-peak">peak 0 req/s/band</span> · <a href="/api/heatmap" target="_blank" rel="noopener">/api/heatmap</a></div>
+      </div>
+      <div class="heatmap-wrap">
+        <canvas id="heatmap" width="1200" height="320" role="img"
+          aria-label="Latency heatmap for the last 60 seconds: rows are latency bands, columns are seconds, brighter cells mean more requests"></canvas>
+      </div>
+      <div class="heatmap-foot">
+        <div class="heatmap-legend">
+          <span class="muted small">fewer</span>
+          <span class="heatmap-scale" aria-hidden="true"></span>
+          <span class="muted small">more requests</span>
+        </div>
+        <span class="muted small">rows = latency band · columns = 1s</span>
+      </div>
+    </section>
+
     <section class="card">
       <div class="chart-head">
         <h3>Recent requests</h3>
@@ -208,6 +227,7 @@
         <button class="linkbtn mono" type="button" data-copy="/metrics">/metrics</button>
         <button class="linkbtn mono" type="button" data-copy="/events">/events</button>
         <button class="linkbtn mono" type="button" data-copy="/api/recent">/api/recent</button>
+        <button class="linkbtn mono" type="button" data-copy="/api/heatmap">/api/heatmap</button>
         <button class="linkbtn mono" type="button" data-copy="/api/checks">/api/checks</button>
       </span>
       <span>• <a href="https://portal.nalyx.dev/#/developers" target="_blank" rel="noopener">HVO portal</a></span>
@@ -421,6 +441,98 @@
       if (det) det.textContent = s.count + ' measured • avg ' + s.avg_ms.toFixed(1) + 'ms • max ' + s.max_ms + 'ms • ' + s.requests_per_min + ' req/min';
     }
 
+    // live latency heatmap: 60 one-second columns × latency bands
+    (function () {
+      var canvas = document.getElementById('heatmap');
+      if (!canvas) return;
+      var ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      var current = null;
+
+      // thermal scale that stays readable on both the dark and light theme
+      function heatColor(t) {
+        var hue = 220 - 220 * t;
+        var light = 42 + 18 * t;
+        return 'hsl(' + hue.toFixed(0) + ' 85% ' + light.toFixed(0) + '%)';
+      }
+
+      function draw() {
+        if (!current) return;
+        var W = canvas.width, H = canvas.height;
+        var padL = 62, padR = 10, padT = 12, padB = 26;
+        var gridW = W - padL - padR;
+        var gridH = H - padT - padB;
+        var rows = current.rows || (current.values || []).length || 0;
+        var cols = current.columns || 0;
+        if (!rows || !cols) return;
+        var cw = gridW / cols;
+        var ch = gridH / rows;
+
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = 'rgba(127,127,127,0.05)';
+        ctx.fillRect(padL, padT, gridW, gridH);
+
+        var max = Math.max(1, current.max || 0);
+        var denom = Math.log1p(max);
+        for (var r = 0; r < rows; r++) {
+          var row = current.values[r] || [];
+          var y = padT + (rows - 1 - r) * ch;
+          for (var c = 0; c < cols; c++) {
+            var v = row[c] || 0;
+            if (v <= 0) continue;
+            var t = denom > 0 ? Math.log1p(v) / denom : 0;
+            ctx.fillStyle = heatColor(Math.max(0.08, Math.min(1, t)));
+            ctx.fillRect(padL + c * cw + 0.5, y + 0.5, Math.max(1, cw - 1), Math.max(1, ch - 1));
+          }
+        }
+
+        ctx.strokeStyle = 'rgba(127,127,127,0.14)';
+        ctx.lineWidth = 1;
+        for (var gy = 0; gy <= rows; gy++) {
+          var yLine = Math.round(padT + gy * ch) + 0.5;
+          ctx.beginPath(); ctx.moveTo(padL, yLine); ctx.lineTo(padL + gridW, yLine); ctx.stroke();
+        }
+        for (var gx = 0; gx <= cols; gx += 10) {
+          var xLine = Math.round(padL + gx * cw) + 0.5;
+          ctx.beginPath(); ctx.moveTo(xLine, padT); ctx.lineTo(xLine, padT + gridH); ctx.stroke();
+        }
+
+        var styles = getComputedStyle(document.documentElement);
+        var muted = (styles.getPropertyValue('--muted') || '#9fb0c8').trim();
+        ctx.fillStyle = muted;
+        ctx.font = '11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'right';
+        var bands = current.bands || [];
+        for (var br = 0; br < rows; br++) {
+          var label = bands[br] || '';
+          var labelY = padT + (rows - 1 - br) * ch + ch / 2;
+          ctx.fillText(label, padL - 8, labelY);
+        }
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        [[0, '-60s'], [Math.floor(cols / 2), '-30s'], [cols - 1, 'now']].forEach(function (m) {
+          ctx.fillText(m[1], padL + (m[0] + 0.5) * cw, padT + gridH + 7);
+        });
+
+        var peak = document.getElementById('heatmap-peak');
+        if (peak) peak.textContent = 'peak ' + (current.max || 0) + ' req/s/band';
+      }
+
+      function apply(data) {
+        if (!data || !data.values) return;
+        current = data;
+        draw();
+      }
+
+      window.__renderHeatmap = apply;
+
+      fetch('/api/heatmap', { cache: 'no-store' }).then(function (res) {
+        if (!res.ok) throw new Error('http ' + res.status);
+        return res.json();
+      }).then(apply).catch(function () { /* SSE keeps trying */ });
+    })();
+
     // poll recent requests (the dashboard already rendered the first 20)
     (function () {
       async function poll() {
@@ -561,6 +673,7 @@
             var elGr = document.getElementById('goroutines'); if (elGr) elGr.textContent = d.goroutines;
             var elUp = document.getElementById('uptime'); if (elUp) elUp.textContent = d.uptime;
             renderSLO(d.slo);
+            if (d.latency_heatmap && window.__renderHeatmap) window.__renderHeatmap(d.latency_heatmap);
             // update sparkline bars smoothly using raw counts (FIFO ordered)
             var counts = d.counts || [];
             // keep last counts available for tooltip comparisons
