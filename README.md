@@ -10,7 +10,7 @@ Features:
 - Metrics: `/metrics` — Prometheus (per-route counters, latency histogram, in-flight gauge, dependency gauges)
 - Recent traffic: `/api/recent?limit=50` — ring buffer + SLO summary
 - Dependency checks: `/api/checks` — opt-in probes with live status
-- Chaos: `/chaos` plus the `/demo?fail=1` target — opt-in, cookie-scoped latency/error injection for demos (only `/demo` is affected; errors require the `fail=1` opt-in so probes and release verification never see synthetic 5xx)
+- Chaos: `/chaos` plus the `/demo?fail=1` target — opt-in, cookie-scoped latency/error injection for demos (only `/demo` is affected; errors require the `fail=1` opt-in, and all faults stay paused for the first 10 minutes of an HVO-managed process so a demo cannot trip release verification)
 - HVO integration: OpenTelemetry traces and browser telemetry/session replay switch on automatically when HVO injects `OTEL_*` / `HVO_RUM_*`; nothing is tenant-specific
 
 Deprecated (still served, answer with `Deprecation: true` and a `Link: <successor>; rel="successor-version"` header):
@@ -28,6 +28,7 @@ Configuration (all optional):
 - `DEEPSIGHT_CHECK_INTERVAL` — probe interval as a Go duration (default `30s`)
 - `DEEPSIGHT_ALLOW_TEST_ENDPOINTS=1` — enables `/toggle-ready` and `/ready?delay=&status=` (off by default)
 - `DEEPSIGHT_ALLOW_CHAOS=0` — disables `/chaos` (on by default; faults only ever touch `/demo`, and only for the opted-in browser)
+- `DEEPSIGHT_CHAOS_SETTLE` — how long faults stay paused after process start while HVO verifies a release (default `10m`; `0s` disables the pause)
 - `DEEPSIGHT_PPROF=1` — mounts `/debug/pprof/` (off by default)
 - `DEEPSIGHT_VERSION`, `DEEPSIGHT_COMMIT` — override build metadata shown on the dashboard
 

@@ -197,7 +197,8 @@
           </div>
         </form>
         <div class="muted small" id="chaos-result">Faults apply only to <code>/demo</code> in this browser; the dashboard, probes and metrics keep working.</div>
-        <p class="muted small">Errors need an explicit <code>/demo?fail=1</code> opt-in, so a plain probe or a release check never sees a synthetic 5xx. The load tester uses that opt-in; only run error demos after a release has verified.</p>
+        <div class="muted small" id="chaos-paused"{{ if not .ChaosPaused }} style="display:none"{{ end }}>Faults are paused while HVO verifies this release; they resume automatically.</div>
+        <p class="muted small">Errors need an explicit <code>/demo?fail=1</code> opt-in, so a plain probe or a release check never sees a synthetic 5xx. Faults also stay paused for the first 10 minutes after a release (HVO's verification window) so a demo cannot trigger an auto-rollback.</p>
         {{ else }}
         <p class="muted small">Chaos injection is disabled (<code>DEEPSIGHT_ALLOW_CHAOS=0</code>).</p>
         {{ end }}
@@ -596,13 +597,25 @@
       if (!form) return;
       var badge = document.getElementById('chaos-badge');
 
-      function show(cfg) {
-        var on = cfg && (cfg.error > 0 || cfg.latency_ms > 0);
+      function show(data) {
+        var cfg = (data && data.chaos) || {};
+        var paused = !!(data && data.paused);
+        var on = cfg.error > 0 || cfg.latency_ms > 0;
         if (badge) {
-          badge.textContent = on ? 'on' : 'off';
-          badge.className = 'badge ' + (on ? 'badge-warn' : 'badge-off');
+          badge.textContent = paused ? 'paused' : (on ? 'on' : 'off');
+          badge.className = 'badge ' + (paused || on ? 'badge-warn' : 'badge-off');
         }
-        if (!cfg) return;
+        var note = document.getElementById('chaos-paused');
+        if (note) {
+          if (paused) {
+            var secs = (data && data.resume_in_seconds) || 0;
+            note.textContent = 'Faults are paused for ' + secs + 's while HVO verifies this release; they resume automatically.';
+            note.style.display = '';
+          } else {
+            note.style.display = 'none';
+          }
+        }
+        if (!data || !data.chaos) return;
         document.getElementById('chaos-error').value = cfg.error || 0;
         document.getElementById('chaos-latency').value = cfg.latency_ms || 0;
         document.getElementById('chaos-jitter').value = cfg.jitter_ms || 0;
@@ -613,7 +626,7 @@
           const res = await fetch('/chaos', { cache: 'no-store' });
           if (!res.ok) return;
           const data = await res.json();
-          show(data.chaos);
+          show(data);
         } catch (e) { /* noop */ }
       }
 
@@ -627,7 +640,7 @@
         try {
           const res = await fetch('/chaos', { method: 'POST', body: body });
           const data = await res.json();
-          show(data.chaos);
+          show(data);
         } catch (e) { /* noop */ }
       });
 
@@ -636,7 +649,7 @@
         try {
           const res = await fetch('/chaos?off=1', { method: 'POST' });
           const data = await res.json();
-          show(data.chaos);
+          show(data);
         } catch (e) { /* noop */ }
       });
 
@@ -646,7 +659,8 @@
         var t0 = performance.now();
         try {
           const res = await fetch('/demo?fail=1', { cache: 'no-store' });
-          out.textContent = 'GET /demo?fail=1 -> ' + res.status + ' in ' + Math.round(performance.now() - t0) + 'ms';
+          var note = res.headers.get('X-Chaos') ? '' : ' (no fault applied; paused or error rate 0)';
+          out.textContent = 'GET /demo?fail=1 -> ' + res.status + ' in ' + Math.round(performance.now() - t0) + 'ms' + note;
         } catch (e) {
           out.textContent = 'GET /demo?fail=1 failed: ' + String(e);
         }

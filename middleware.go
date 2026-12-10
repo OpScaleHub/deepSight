@@ -97,7 +97,7 @@ func instrumentMiddleware(next http.Handler, s *Server) http.Handler {
 		route := routeLabel(r.URL.Path)
 
 		chaos := chaosFromRequest(r)
-		chaosApplied := applyChaos(rec, r, chaos)
+		chaosApplied := applyChaos(rec, r, chaos, s.chaosPaused())
 		if chaosApplied != "error" {
 			promHTTPInFlight.Inc()
 			next.ServeHTTP(rec, r)

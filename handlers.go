@@ -85,6 +85,7 @@ func (s *Server) dashboardHandler(w http.ResponseWriter, r *http.Request) {
 		"Checks":        s.checkSnapshot(),
 		"TestEndpoints": build.TestEndpoints,
 		"ChaosEnabled":  build.Chaos,
+		"ChaosPaused":   s.chaosPaused(),
 	}
 
 	w.Header().Set("Cache-Control", "no-store")

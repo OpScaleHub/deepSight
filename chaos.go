@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -18,6 +19,10 @@ const (
 	chaosCookie   = "deep_chaos"
 	chaosMaxAge   = 3600
 	chaosMaxSleep = 5 * time.Second
+
+	// defaultChaosSettle keeps synthetic faults paused for the first minutes
+	// of a process, which is the window in which HVO verifies a fresh release.
+	defaultChaosSettle = 10 * time.Minute
 )
 
 type chaosConfig struct {
@@ -32,6 +37,59 @@ func (c chaosConfig) active() bool {
 
 func chaosEnabled() bool {
 	return os.Getenv("DEEPSIGHT_ALLOW_CHAOS") != "0"
+}
+
+// chaosSettle is how long after process start synthetic faults stay paused.
+// HVO verifies a new release for about six minutes; a latency or error demo
+// inside that window looks exactly like a regression. That already caused an
+// auto-rollback (24 demo 500s were counted as a 7.8% failure rate). Demos work
+// normally once the window has passed. Set DEEPSIGHT_CHAOS_SETTLE=0s to turn
+// the guard off on a machine that never verifies releases.
+func chaosSettle() time.Duration {
+	v := strings.TrimSpace(os.Getenv("DEEPSIGHT_CHAOS_SETTLE"))
+	if v == "" {
+		return defaultChaosSettle
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		return defaultChaosSettle
+	}
+	return d
+}
+
+// hvoManaged reports whether this process was deployed by HVO (and therefore
+// may be inside a release verification window). Local runs are never paused.
+func hvoManaged() bool {
+	return os.Getenv("HVO_RUM_TOKEN") != "" || os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != ""
+}
+
+// chaosPaused reports whether synthetic faults must be withheld right now.
+func chaosPaused(start, now time.Time) bool {
+	if !hvoManaged() {
+		return false
+	}
+	d := chaosSettle()
+	return d > 0 && now.Sub(start) < d
+}
+
+func (s *Server) chaosPaused() bool {
+	return chaosPaused(s.startTime, time.Now())
+}
+
+// chaosState is the extra JSON the dashboard needs to explain a pause.
+func (s *Server) chaosState() map[string]any {
+	paused := s.chaosPaused()
+	resume := 0
+	if paused {
+		if d := time.Until(s.startTime.Add(chaosSettle())); d > 0 {
+			resume = int(d.Seconds())
+		}
+	}
+	return map[string]any{
+		"paused":            paused,
+		"resume_in_seconds": resume,
+		"settle_seconds":    int(chaosSettle() / time.Second),
+	}
 }
 
 func chaosFromRequest(r *http.Request) chaosConfig {
@@ -83,8 +141,10 @@ func errorOptIn(r *http.Request) bool {
 }
 
 // applyChaos waits and/or injects a 500. It returns how it acted, if at all.
-func applyChaos(w http.ResponseWriter, r *http.Request, cfg chaosConfig) string {
-	if !cfg.active() || chaosExempt(r.URL.Path) {
+// While paused (the release verification window) it does nothing, so a demo
+// cannot be mistaken for a regression.
+func applyChaos(w http.ResponseWriter, r *http.Request, cfg chaosConfig, paused bool) string {
+	if paused || !cfg.active() || chaosExempt(r.URL.Path) {
 		return ""
 	}
 
@@ -138,7 +198,7 @@ func (s *Server) chaosHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && r.FormValue("error") == "" && r.FormValue("latency") == "" && r.FormValue("jitter") == "" && r.FormValue("off") == "" {
 		cfg := chaosFromRequest(r)
 		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, map[string]any{"chaos": cfg, "enabled": cfg.active()})
+		s.writeChaosJSON(w, cfg)
 		return
 	}
 
@@ -165,8 +225,13 @@ func (s *Server) chaosHandler(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, cookie)
 
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, map[string]any{
-		"chaos":   cfg,
-		"enabled": cfg.active(),
-	})
+	s.writeChaosJSON(w, cfg)
+}
+
+func (s *Server) writeChaosJSON(w http.ResponseWriter, cfg chaosConfig) {
+	out := map[string]any{"chaos": cfg, "enabled": cfg.active()}
+	for k, v := range s.chaosState() {
+		out[k] = v
+	}
+	writeJSON(w, out)
 }

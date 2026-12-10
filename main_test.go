@@ -164,12 +164,12 @@ func TestChaosConfigAndInjection(t *testing.T) {
 	// 5xx. Errors require the explicit ?fail=1 opt-in.
 	rr := httptest.NewRecorder()
 	plain := httptest.NewRequest(http.MethodGet, "/demo", nil)
-	if applied := applyChaos(rr, plain, chaosConfig{Error: 1}); applied != "" || rr.Code != http.StatusOK {
+	if applied := applyChaos(rr, plain, chaosConfig{Error: 1}, false); applied != "" || rr.Code != http.StatusOK {
 		t.Fatalf("plain /demo must not fail: applied=%q code=%d", applied, rr.Code)
 	}
 
 	rr = httptest.NewRecorder()
-	applied := applyChaos(rr, req, chaosConfig{Error: 1})
+	applied := applyChaos(rr, req, chaosConfig{Error: 1}, false)
 	if applied != "error" || rr.Code != http.StatusInternalServerError || rr.Header().Get("X-Chaos") != "error" {
 		t.Fatalf("injected error not applied: applied=%q code=%d", applied, rr.Code)
 	}
@@ -179,13 +179,47 @@ func TestChaosConfigAndInjection(t *testing.T) {
 	for _, path := range []string{"/health", "/ready", "/", "/api/recent", "/api/checks", "/metrics", "/events", "/chaos"} {
 		rr = httptest.NewRecorder()
 		req = httptest.NewRequest(http.MethodGet, path, nil)
-		if applied := applyChaos(rr, req, chaosConfig{Error: 1}); applied != "" || rr.Code != http.StatusOK {
+		if applied := applyChaos(rr, req, chaosConfig{Error: 1}, false); applied != "" || rr.Code != http.StatusOK {
 			t.Fatalf("chaos must not touch %s: applied=%q code=%d", path, applied, rr.Code)
 		}
 	}
 }
 
+func TestChaosSettlePausesFaults(t *testing.T) {
+	// A local run is never paused.
+	t.Setenv("HVO_RUM_TOKEN", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	if chaosPaused(time.Now(), time.Now()) {
+		t.Fatal("local run must not pause chaos")
+	}
+
+	// An HVO-managed process is paused inside the settle window and resumes
+	// after it, so a release can be verified before anyone runs a demo.
+	t.Setenv("HVO_RUM_TOKEN", "tok")
+	t.Setenv("DEEPSIGHT_CHAOS_SETTLE", "10m")
+	start := time.Now()
+	if !chaosPaused(start, start.Add(time.Minute)) {
+		t.Fatal("chaos must be paused inside the settle window")
+	}
+	if chaosPaused(start, start.Add(11*time.Minute)) {
+		t.Fatal("chaos must resume after the settle window")
+	}
+
+	// A paused request must not produce a synthetic 500.
+	raw, _ := json.Marshal(chaosConfig{Error: 1})
+	req := httptest.NewRequest(http.MethodGet, "/demo?fail=1", nil)
+	req.AddCookie(&http.Cookie{Name: chaosCookie, Value: base64.RawURLEncoding.EncodeToString(raw)})
+	rr := httptest.NewRecorder()
+	if applied := applyChaos(rr, req, chaosConfig{Error: 1}, true); applied != "" || rr.Code != http.StatusOK {
+		t.Fatalf("paused chaos injected: applied=%q code=%d", applied, rr.Code)
+	}
+}
+
 func TestChaosDoesNotBreakDashboard(t *testing.T) {
+	// Never inherit a real HVO environment: the settle guard would pause the
+	// faults this test expects to see.
+	t.Setenv("HVO_RUM_TOKEN", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	s := testServer()
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.dashboardHandler)
