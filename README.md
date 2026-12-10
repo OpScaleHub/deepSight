@@ -32,6 +32,12 @@ go build -o deepsight .
 PORT=8080 ./deepsight
 ```
 
+Run the tests:
+
+```bash
+go test ./...
+```
+
 Build Docker image:
 
 ```bash
@@ -58,12 +64,3 @@ kubectl port-forward svc/deepsight 8080:80
 Notes:
 - Update the image name in `k8s/deployment.yaml` to match your registry.
 - Templates and static files are embedded into the binary with `go:embed`.
-
-# adding CD
----
-
-
-BRUM
-BRY
-
-BRUY

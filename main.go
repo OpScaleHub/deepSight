@@ -170,19 +170,12 @@ var (
 func (s *Server) whoamiHandler(w http.ResponseWriter, r *http.Request) {
 	hostname, _ := os.Hostname()
 
-	hdrs := map[string]string{}
-	for _, k := range []string{"Host", "User-Agent", "Accept", "Accept-Language", "Referer", "X-Forwarded-For", "X-Real-IP", "X-Forwarded-Proto"} {
-		if v := r.Header.Get(k); v != "" {
-			hdrs[k] = v
-		}
-	}
-
 	out := map[string]interface{}{
 		"hostname":  hostname,
 		"client_ip": clientIP(r),
 		"method":    r.Method,
 		"path":      r.URL.Path,
-		"headers":   hdrs,
+		"headers":   pickHeaders(r, whoamiHeaders),
 	}
 	if v := os.Getenv("VERSION"); v != "" {
 		out["version"] = v
@@ -195,41 +188,8 @@ func (s *Server) dashboardHandler(w http.ResponseWriter, r *http.Request) {
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 
-	// copy buckets under lock and compute bar heights for the template
-	s.mu.Lock()
-	buckets := make([]uint64, len(s.buckets))
-	copy(buckets, s.buckets[:])
-	s.mu.Unlock()
-
-	// compute heights (pixels) for a small sparkline; cap to 120px
-	heights := make([]int, len(buckets))
-	max := uint64(1)
-	for _, v := range buckets {
-		if v > max {
-			max = v
-		}
-	}
-	scale := 1.0
-	if max > 0 {
-		// scale to max 120px
-		scale = 120.0 / float64(max)
-	}
-	for i, v := range buckets {
-		h := int(float64(v) * scale)
-		if h < 2 {
-			h = 2
-		}
-		heights[i] = h
-	}
-
-	// capture a small set of headers to show (omit sensitive ones)
-	hdrs := map[string]string{}
-	allowed := []string{"Host", "User-Agent", "Accept", "Accept-Language", "Referer", "X-Forwarded-For", "X-Real-IP"}
-	for _, k := range allowed {
-		if v := r.Header.Get(k); v != "" {
-			hdrs[k] = v
-		}
-	}
+	// sparkline bars, oldest to newest, same as the live /events stream
+	heights := sparkHeights(s.orderedBuckets())
 
 	build := currentBuildInfo()
 	build.StartTime = s.startTime.Format(time.RFC3339)
@@ -250,7 +210,7 @@ func (s *Server) dashboardHandler(w http.ResponseWriter, r *http.Request) {
 		"ClientMethod":  r.Method,
 		"ClientPath":    r.URL.Path,
 		"ClientUA":      r.UserAgent(),
-		"ClientHeaders": hdrs,
+		"ClientHeaders": pickHeaders(r, dashboardHeaders),
 		// new panels
 		"Build":         build,
 		"SLO":           s.sloSummary(),
@@ -438,58 +398,19 @@ func (s *Server) sseHandler(w http.ResponseWriter, r *http.Request) {
 			var m runtime.MemStats
 			runtime.ReadMemStats(&m)
 
-			s.mu.Lock()
-			buckets := make([]uint64, len(s.buckets))
-			copy(buckets, s.buckets[:])
-			idx := s.idx
-			s.mu.Unlock()
-
-			// reorder buckets to chronological order (oldest..newest)
-			n := len(buckets)
-			counts := make([]uint64, n)
-			for i := 0; i < n; i++ {
-				counts[i] = buckets[(idx+1+i)%n]
-			}
-
-			// compute heights (same logic as dashboard) from ordered counts
-			heights := make([]int, n)
-			max := uint64(1)
-			for _, v := range counts {
-				if v > max {
-					max = v
-				}
-			}
-			scale := 1.0
-			if max > 0 {
-				scale = 120.0 / float64(max)
-			}
-			for i, v := range counts {
-				h := int(float64(v) * scale)
-				if h < 2 {
-					h = 2
-				}
-				heights[i] = h
-			}
-
-			// small set of headers to expose
-			hdrs := map[string]string{}
-			allowed := []string{"Host", "User-Agent", "Accept", "Accept-Language", "Referer", "X-Forwarded-For", "X-Real-IP"}
-			for _, k := range allowed {
-				if v := r.Header.Get(k); v != "" {
-					hdrs[k] = v
-				}
-			}
+			// chronological counts (oldest..newest) and their bar heights
+			counts := s.orderedBuckets()
 
 			payload := map[string]interface{}{
 				"requests_total":   atomic.LoadUint64(&s.reqTotal),
 				"requests_per_min": s.requestsPerMinute(),
-				"heights":          heights,
+				"heights":          sparkHeights(counts),
 				"counts":           counts,
 				"mem_alloc_mb":     float64(m.Alloc) / 1024.0 / 1024.0,
 				"goroutines":       runtime.NumGoroutine(),
 				"uptime":           time.Since(s.startTime).Truncate(time.Second).String(),
 				"client_ip":        clientIP(r),
-				"client_headers":   hdrs,
+				"client_headers":   pickHeaders(r, dashboardHeaders),
 				"client_method":    r.Method,
 				"client_path":      r.URL.Path,
 				"client_ua":        r.UserAgent(),
