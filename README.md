@@ -6,12 +6,21 @@ Features:
 - Dashboard: `/` — uptime, requests, host, memory, a 60s sparkline, release/commit card, p50/p95/p99 latency and error rate, recent requests, dependency checks, and per-browser chaos controls
 - Latency heatmap: `/api/heatmap` — last 60s of request latency as one-second columns × latency bands, streamed live over `/events`
 - Health: `/health`, readiness: `/ready`
-- Release info: `/version`, `/build`, `/api/build`
+- Release info: `/version`, `/api/build`
 - Metrics: `/metrics` — Prometheus (per-route counters, latency histogram, in-flight gauge, dependency gauges)
 - Recent traffic: `/api/recent?limit=50` — ring buffer + SLO summary
 - Dependency checks: `/api/checks` — opt-in probes with live status
 - Chaos: `/chaos` plus the `/demo?fail=1` target — opt-in, cookie-scoped latency/error injection for demos (only `/demo` is affected; errors require the `fail=1` opt-in so probes and release verification never see synthetic 5xx)
 - HVO integration: OpenTelemetry traces and browser telemetry/session replay switch on automatically when HVO injects `OTEL_*` / `HVO_RUM_*`; nothing is tenant-specific
+
+Deprecated (still served, answer with `Deprecation: true` and a `Link: <successor>; rel="successor-version"` header):
+
+| Deprecated | Use instead |
+| --- | --- |
+| `/metrics-plain` | `/metrics` |
+| `/build` | `/api/build` |
+| metric `requests_total` | `deepsight_http_requests_total` |
+| metric `last_request_ms` | `deepsight_http_request_duration_seconds` |
 
 Configuration (all optional):
 - `PORT` — listen port (default `8080`)
@@ -21,6 +30,14 @@ Configuration (all optional):
 - `DEEPSIGHT_ALLOW_CHAOS=0` — disables `/chaos` (on by default; faults only ever touch `/demo`, and only for the opted-in browser)
 - `DEEPSIGHT_PPROF=1` — mounts `/debug/pprof/` (off by default)
 - `DEEPSIGHT_VERSION`, `DEEPSIGHT_COMMIT` — override build metadata shown on the dashboard
+
+Code layout:
+- `main.go` — routes, metric registration, graceful shutdown
+- `server.go` — server state and counters
+- `handlers.go` — HTTP handlers and the dashboard template
+- `middleware.go` — security headers, request accounting, drain, deprecation notices
+- `sparkline.go` — sparkline scaling and header allow-lists
+- `metrics.go`, `observability.go`, `vitals.go`, `heatmap.go`, `checks.go`, `chaos.go`, `hvo.go`, `buildinfo.go` — metrics, request history and SLOs, web vitals, heatmap, dependency checks, chaos, HVO integration, build info
 
 Quick start (local build):
 
